@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Harmonia — Music Sheet Generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.2/build/cjs/vexflow.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<style>
+  :root {
+    --ink: #1a1208;
+    --paper: #f7f3ec;
+    --paper2: #efe9df;
+    --accent: #c4622d;
+    --accent2: #7a3b1e;
+    --muted: #8a7d6e;
+    --staff: #2a1f10;
+    --border: #d4c9b8;
+    --success: #3a7a4a;
+    --error: #b03030;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grain overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 9999; opacity: 0.5;
+  }
+
+  /* ── Header ── */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 28px 48px;
+    display: flex; align-items: baseline; gap: 16px;
+    background: var(--paper);
+  }
+  .logo {
+    font-size: 2rem; font-weight: 300; letter-spacing: 0.08em;
+    color: var(--ink);
+  }
+  .logo span { color: var(--accent); font-style: italic; }
+  .tagline {
+    font-size: 0.95rem; color: var(--muted); font-style: italic;
+    font-weight: 300;
+  }
+
+  /* ── Layout ── */
+  main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 48px 32px;
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 48px;
+    align-items: start;
+  }
+
+  /* ── Upload panel ── */
+  .panel {
+    background: var(--paper2);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 36px;
+  }
+  .panel-title {
+    font-size: 1.1rem; font-weight: 600; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--accent2);
+    margin-bottom: 28px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Drop zone */
+  #drop-zone {
+    border: 1.5px dashed var(--border);
+    border-radius: 2px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    position: relative;
+  }
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(196, 98, 45, 0.04);
+  }
+  #drop-zone input {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  }
+  .drop-icon {
+    width: 48px; height: 48px; margin: 0 auto 16px;
+    color: var(--muted);
+  }
+  .drop-text {
+    font-size: 1.05rem; color: var(--ink); margin-bottom: 6px;
+  }
+  .drop-sub {
+    font-size: 0.85rem; color: var(--muted); font-family: 'DM Mono', monospace;
+  }
+
+  /* File info */
+  #file-info {
+    display: none;
+    margin-top: 20px;
+    padding: 14px 16px;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+  }
+  #file-info.visible { display: block; }
+  .file-name {
+    font-family: 'DM Mono', monospace; font-size: 0.85rem;
+    color: var(--ink); word-break: break-all;
+  }
+  .file-size {
+    font-size: 0.8rem; color: var(--muted); margin-top: 4px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* Button */
+  #upload-btn {
+    width: 100%;
+    margin-top: 20px;
+    padding: 14px 24px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 2px;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.2s;
+    display: none;
+  }
+  #upload-btn:hover { background: var(--accent2); }
+  #upload-btn.visible { display: block; }
+  #upload-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Progress */
+  #progress-area {
+    display: none;
+    margin-top: 24px;
+  }
+  #progress-area.visible { display: block; }
+  .progress-label {
+    font-size: 0.85rem; color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-bottom: 8px;
+  }
+  .progress-bar-track {
+    height: 3px; background: var(--border); border-radius: 2px;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; background: var(--accent);
+    border-radius: 2px;
+    transition: width 0.4s ease;
+    width: 0%;
+  }
+  .progress-msg {
+    font-size: 0.8rem; color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-top: 6px; font-style: italic;
+  }
+
+  /* Metadata pills */
+  #meta-area {
+    display: none; margin-top: 20px;
+  }
+  #meta-area.visible { display: flex; flex-wrap: wrap; gap: 8px; }
+  .meta-pill {
+    padding: 5px 12px;
+    background: var(--paper);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--ink);
+  }
+  .meta-pill strong { color: var(--accent); }
+
+  /* Export buttons */
+  #export-area {
+    display: none; margin-top: 24px; gap: 10px; flex-wrap: wrap;
+  }
+  #export-area.visible { display: flex; }
+  .export-btn {
+    padding: 8px 16px;
+    border: 1px solid var(--border);
+    background: var(--paper);
+    border-radius: 2px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--ink);
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.2s;
+    display: inline-block;
+  }
+  .export-btn:hover {
+    border-color: var(--accent); color: var(--accent);
+  }
+
+  /* Error */
+  #error-box {
+    display: none;
+    margin-top: 20px;
+    padding: 14px 16px;
+    background: #fdf0f0;
+    border: 1px solid #e0b0b0;
+    border-radius: 2px;
+    color: var(--error);
+    font-size: 0.9rem;
+    font-family: 'DM Mono', monospace;
+  }
+  #error-box.visible { display: block; }
+
+  /* ── Sheet panel ── */
+  .sheet-panel {
+    min-height: 400px;
+  }
+  .sheet-panel-title {
+    font-size: 1.1rem; font-weight: 600; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--accent2);
+    margin-bottom: 28px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sheet-empty {
+    border: 1.5px dashed var(--border);
+    border-radius: 2px;
+    padding: 80px 40px;
+    text-align: center;
+    color: var(--muted);
+    font-style: italic;
+    font-size: 1.1rem;
+  }
+
+  #sheet-container {
+    display: none;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 24px;
+    overflow-x: auto;
+  }
+  #sheet-container.visible { display: block; }
+
+  #vex-output svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  /* Staff title */
+  .staff-title {
+    font-size: 1.4rem; font-weight: 300; font-style: italic;
+    text-align: center; color: var(--muted);
+    margin-bottom: 20px;
+    letter-spacing: 0.05em;
+  }
+
+  /* Piano roll fallback */
+  #pianoroll {
+    display: none;
+    margin-top: 16px;
+  }
+  #pianoroll.visible { display: block; }
+  .roll-row {
+    display: flex; align-items: center;
+    margin-bottom: 3px;
+    font-family: 'DM Mono', monospace; font-size: 0.72rem;
+    color: var(--muted);
+  }
+  .roll-label { width: 50px; text-align: right; padding-right: 8px; }
+  .roll-bar {
+    height: 10px; border-radius: 2px;
+    background: var(--accent);
+    opacity: 0.7;
+    min-width: 4px;
+  }
+
+  /* Tabs */
+  .view-tabs {
+    display: flex; gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .view-tab {
+    padding: 5px 14px;
+    background: var(--paper2);
+    border: none;
+    font-family: 'DM Mono', monospace; font-size: 0.75rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    border-right: 1px solid var(--border);
+  }
+  .view-tab:last-child { border-right: none; }
+  .view-tab.active {
+    background: var(--accent); color: #fff;
+  }
+
+  /* Waveform preview */
+  #waveform-canvas {
+    width: 100%; height: 60px;
+    display: none; margin-top: 12px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+  }
+  #waveform-canvas.visible { display: block; }
+
+  @media (max-width: 780px) {
+    main { grid-template-columns: 1fr; padding: 24px 16px; }
+    header { padding: 20px 24px; flex-direction: column; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span>H</span>armonia</div>
+  <div class="tagline">Upload a song — receive its sheet music</div>
+</header>
+
+<main>
+  <!-- Left panel -->
+  <div>
+    <div class="panel">
+      <div class="panel-title">Audio Source</div>
+
+      <div id="drop-zone">
+        <input type="file" id="file-input" accept=".mp3,.wav,.flac,.m4a,.ogg,.aiff,.aac,.acc">
+        <svg class="drop-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M24 8v24M16 16l8-8 8 8"/>
+          <path d="M8 36h32" stroke-linecap="round"/>
+          <circle cx="24" cy="30" r="3" fill="currentColor" stroke="none"/>
+        </svg>
+        <div class="drop-text">Drop your audio file here</div>
+        <div class="drop-sub">MP3 · WAV · FLAC · M4A · OGG · AIFF · AAC</div>
+      </div>
+
+      <canvas id="waveform-canvas"></canvas>
+
+      <div id="file-info">
+        <div class="file-name" id="file-name-text"></div>
+        <div class="file-size" id="file-size-text"></div>
+      </div>
+
+      <div id="error-box"></div>
+
+      <div id="target-selector" style="display:none; margin-top:20px;">
+        <label for="track-type" style="display:block; margin-bottom:8px; font-family:'DM Mono', monospace; font-size:0.85rem; color:var(--muted);">Mode de transcription:</label>
+        <select id="track-type" style="width:100%; padding:10px; border:1px solid var(--border); border-radius:2px; background:var(--paper); font-family:'DM Mono', monospace; font-size:0.9rem; color:var(--ink);">
+          <option value="all">Tous les instruments (Multi-pistes)</option>
+          <option value="mix">Mix Complets (Monopiste)</option>
+          <option value="vocals">Voix Uniquement</option>
+          <option value="bass">Basse Uniquement</option>
+        </select>
+      </div>
+
+      <button id="upload-btn" onclick="startUpload()">Generate Sheet Music</button>
+
+      <div id="progress-area">
+        <div class="progress-label">Processing…</div>
+        <div class="progress-bar-track">
+          <div class="progress-bar-fill" id="progress-fill"></div>
+        </div>
+        <div class="progress-msg" id="progress-msg">Initialising…</div>
+      </div>
+
+      <div id="meta-area"></div>
+
+      <div id="export-area">
+        <button class="export-btn" id="play-btn" onclick="playSheetMusic()">▶ Play Sheet</button>
+        <a class="export-btn" id="dl-xml" href="#" download="sheet.xml">↓ MusicXML</a>
+        <a class="export-btn" id="dl-midi" href="#" download="sheet.mid">↓ MIDI</a>
+        <button class="export-btn" onclick="printSheet()">⎙ Print PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div class="sheet-panel">
+    <div class="sheet-panel-title">
+      <span>Sheet Music</span>
+      <div style="display:flex; gap: 8px;">
+        <select id="part-selector" style="display:none; padding:4px 8px; font-family:'DM Mono', monospace; font-size:0.8rem; border:1px solid var(--border); border-radius:2px;" onchange="renderActivePart()"></select>
+        <div class="view-tabs" id="view-tabs" style="display:none">
+          <button class="view-tab active" onclick="switchView('staff')">Staff</button>
+          <button class="view-tab" onclick="switchView('roll')">Piano Roll</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet-empty" id="sheet-empty">
+      Upload a recording to generate your sheet music
+    </div>
+
+    <div id="sheet-container">
+      <div class="staff-title" id="staff-title"></div>
+      <div id="vex-output"></div>
+      <div id="pianoroll"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+let currentFile = null;
+let currentJobId = null;
+let notesData = null;
+let pollInterval = null;
+let currentView = 'staff';
+
+// ── Drop zone ──────────────────────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+});
+fileInput.addEventListener('change', () => {
+  if (fileInput.files[0]) handleFile(fileInput.files[0]);
+});
+
+function handleFile(file) {
+  currentFile = file;
+  resetUI();
+
+  document.getElementById('file-name-text').textContent = file.name;
+  document.getElementById('file-size-text').textContent = formatBytes(file.size);
+  document.getElementById('file-info').classList.add('visible');
+  document.getElementById('target-selector').style.display = 'block';
+  document.getElementById('upload-btn').classList.add('visible');
+
+  drawWaveform(file);
+}
+
+function formatBytes(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+  return (b / 1048576).toFixed(1) + ' MB';
+}
+
+// ── Waveform preview ───────────────────────────────────────────────────────
+async function drawWaveform(file) {
+  const canvas = document.getElementById('waveform-canvas');
+  canvas.classList.add('visible');
+  const ctx = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+  canvas.height = 60 * window.devicePixelRatio;
+  ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+  try {
+    const ab = await file.arrayBuffer();
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ac.decodeAudioData(ab);
+    const data = buf.getChannelData(0);
+    const W = canvas.offsetWidth, H = 60;
+    const step = Math.floor(data.length / W);
+
+    ctx.fillStyle = '#c4622d22';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = '#c4622d';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < W; i++) {
+      let min = 1, max = -1;
+      for (let j = 0; j < step; j++) {
+        const d = data[i * step + j] || 0;
+        if (d < min) min = d;
+        if (d > max) max = d;
+      }
+      ctx.moveTo(i, (1 + min) / 2 * H);
+      ctx.lineTo(i, (1 + max) / 2 * H);
+    }
+    ctx.stroke();
+  } catch(e) {
+    canvas.classList.remove('visible');
+  }
+}
+
+// ── Upload ─────────────────────────────────────────────────────────────────
+async function startUpload() {
+  if (!currentFile) return;
+
+  resetResult();
+  document.getElementById('upload-btn').disabled = true;
+  document.getElementById('progress-area').classList.add('visible');
+  document.getElementById('error-box').classList.remove('visible');
+  setProgress(5, 'Uploading audio…');
+
+  const fd = new FormData();
+  fd.append('file', currentFile);
+  fd.append('track_type', document.getElementById('track-type').value);
+
+  try {
+    const res = await fetch('/upload', { method: 'POST', body: fd });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Upload failed');
+    }
+    const data = await res.json();
+    currentJobId = data.job_id;
+    setProgress(10, 'Processing started…');
+    pollInterval = setInterval(pollStatus, 1500);
+  } catch(e) {
+    showError(e.message);
+  }
+}
+
+async function pollStatus() {
+  if (!currentJobId) return;
+  try {
+    const res = await fetch(`/status/${currentJobId}`);
+    const data = await res.json();
+
+    if (data.progress) setProgress(data.progress, data.message || '');
+
+    if (data.status === 'done') {
+      clearInterval(pollInterval);
+      setProgress(100, 'Complete!');
+      await loadResult(currentJobId, data);
+    } else if (data.status === 'error') {
+      clearInterval(pollInterval);
+      showError(data.error || 'Processing failed');
+    }
+  } catch(e) {
+    clearInterval(pollInterval);
+    showError('Lost connection to server');
+  }
+}
+
+async function loadResult(jobId, meta) {
+  // Show metadata
+  const metaArea = document.getElementById('meta-area');
+  metaArea.innerHTML = '';
+  metaArea.classList.add('visible');
+  const pills = [
+    ['Key', meta.key || '?'],
+    ['BPM', Math.round(meta.tempo || 0)],
+    ['Duration', fmtDur(meta.duration)],
+    ['Notes', meta.noteCount || 0],
+  ];
+  pills.forEach(([k, v]) => {
+    metaArea.innerHTML += `<div class="meta-pill"><strong>${k}</strong> ${v}</div>`;
+  });
+
+  // Export links
+  document.getElementById('dl-xml').href = `/result/${jobId}/musicxml`;
+  document.getElementById('dl-midi').href = `/result/${jobId}/midi`;
+  document.getElementById('export-area').classList.add('visible');
+
+  // Fetch notes for rendering
+  try {
+    const r = await fetch(`/result/${jobId}/notes`);
+    notesData = await r.json();
+    
+    // Normalize data structure
+    if (notesData.notes) {
+      notesData.parts = { "Part": notesData.notes }; 
+    }
+    
+    setupPartSelector(notesData, meta);
+  } catch(e) {
+    showError('Could not load note data: ' + e.message);
+  }
+
+  document.getElementById('upload-btn').disabled = false;
+}
+
+function setupPartSelector(data, meta) {
+  const selector = document.getElementById('part-selector');
+  const parts = Object.keys(data.parts || {});
+  
+  if (parts.length > 1) {
+    selector.innerHTML = parts.map(p => `<option value="${p}">${p}</option>`).join('');
+    selector.style.display = 'block';
+  } else {
+    selector.style.display = 'none';
+  }
+  
+  renderActivePart();
+}
+
+function renderActivePart() {
+  const data = notesData;
+  if (!data || !data.parts) return;
+
+  const selector = document.getElementById('part-selector');
+  const activePart = parts = Object.keys(data.parts).length > 1 ? selector.value : Object.keys(data.parts)[0];
+  
+  const activeNotes = data.parts[activePart] || [];
+
+  document.getElementById('sheet-empty').style.display = 'none';
+  document.getElementById('sheet-container').classList.add('visible');
+  document.getElementById('view-tabs').style.display = 'flex';
+
+  const partSuffix = Object.keys(data.parts).length > 1 ? ` (${activePart})` : '';
+  const title = `${currentFile ? currentFile.name.replace(/\.[^.]+$/, '') : 'Transcription'}${partSuffix} — ${data.key || '?'} major, ${Math.round(data.tempo)} BPM`;
+  document.getElementById('staff-title').textContent = title;
+
+  renderStaff(activeNotes, data);
+  renderPianoRoll(activeNotes);
+}
+
+// ── VexFlow rendering ──────────────────────────────────────────────────────
+function renderStaff(notes, data) {
+  const container = document.getElementById('vex-output');
+  container.innerHTML = '';
+
+  const { Renderer, Stave, StaveNote, Voice, Formatter, Accidental, Annotation } = Vex.Flow;
+
+  const NOTES_PER_MEASURE = 4;
+  const STAVE_WIDTH = 320;
+  const STAVES_PER_ROW = 2;
+
+  if (notes.length === 0) {
+    container.innerHTML = '<p style="color:var(--muted);font-style:italic;text-align:center;padding:40px">No notes detected — try a clearer recording</p>';
+    return;
+  }
+
+  // Build measures of 4 quarter-note beats each
+  const measures = [];
+  let measure = [];
+  let beatCount = 0;
+
+  for (const n of notes) {
+    const ql = n.quarterLength || 1;
+    if (beatCount + ql > 4 && measure.length > 0) {
+      measures.push(measure);
+      measure = [];
+      beatCount = 0;
+    }
+    measure.push(n);
+    beatCount += ql;
+  }
+  if (measure.length > 0) measures.push(measure);
+
+  const totalW = STAVE_WIDTH * STAVES_PER_ROW + 40;
+  const rows = Math.ceil(measures.length / STAVES_PER_ROW);
+  const totalH = rows * 120 + 40;
+
+  const renderer = new Renderer(container, Renderer.Backends.SVG);
+  renderer.resize(totalW, totalH);
+  const ctx = renderer.getContext();
+
+  measures.forEach((measure, mi) => {
+    const col = mi % STAVES_PER_ROW;
+    const row = Math.floor(mi / STAVES_PER_ROW);
+    const x = 20 + col * STAVE_WIDTH;
+    const y = 40 + row * 120;
+
+    const stave = new Stave(x, y, STAVE_WIDTH - 10);
+    if (mi === 0) {
+      stave.addClef('treble').addKeySignature(data.key || 'C').addTimeSignature('4/4');
+    }
+    stave.setContext(ctx).draw();
+
+    // Convert notes to VexFlow notes
+    const vfNotes = measure.map(n => {
+      const pitchName = midiToVex(n.midi);
+      const dur = quarterLengthToDur(n.quarterLength);
+      try {
+        const sn = new StaveNote({ keys: [pitchName], duration: dur });
+        if (pitchName.includes('#')) sn.addModifier(new Accidental('#'));
+        if (pitchName.includes('b') && !pitchName.startsWith('b')) sn.addModifier(new Accidental('b'));
+        return sn;
+      } catch(e) {
+        return new StaveNote({ keys: ['c/4'], duration: 'q' });
+      }
+    });
+
+    // Pad measure to 4 beats
+    const totalQL = measure.reduce((s, n) => s + (n.quarterLength || 1), 0);
+    if (totalQL < 4) {
+      const remaining = 4 - totalQL;
+      vfNotes.push(new StaveNote({ keys: ['b/4'], duration: quarterLengthToDur(remaining), type: 'r' }));
+    }
+
+    try {
+      const voice = new Voice({ num_beats: 4, beat_value: 4 });
+      voice.setMode(Voice.Mode.SOFT);
+      voice.addTickables(vfNotes);
+      new Formatter().joinVoices([voice]).format([voice], STAVE_WIDTH - 50);
+      voice.draw(ctx, stave);
+    } catch(e) {
+      console.warn('VexFlow measure error:', e);
+    }
+  });
+}
+
+function midiToVex(midi) {
+  const names = ['c','c#','d','d#','e','f','f#','g','g#','a','a#','b'];
+  const name = names[midi % 12];
+  const octave = Math.floor(midi / 12) - 1;
+  return `${name}/${Math.max(2, Math.min(6, octave))}`;
+}
+
+function quarterLengthToDur(ql) {
+  if (ql <= 0.25) return '16';
+  if (ql <= 0.5) return '8';
+  if (ql <= 0.75) return '8d';
+  if (ql <= 1.0) return 'q';
+  if (ql <= 1.5) return 'qd';
+  if (ql <= 2.0) return 'h';
+  if (ql <= 3.0) return 'hd';
+  return 'w';
+}
+
+// ── Piano Roll ─────────────────────────────────────────────────────────────
+function renderPianoRoll(notes) {
+  const container = document.getElementById('pianoroll');
+  container.innerHTML = '';
+
+  if (!notes || !notes.length) return;
+
+  const maxTime = Math.max(...notes.map(n => n.startTime + n.duration));
+  const W = container.offsetWidth || 600;
+
+  // Group by MIDI pitch
+  const byPitch = {};
+  notes.forEach(n => {
+    if (!byPitch[n.midi]) byPitch[n.midi] = [];
+    byPitch[n.midi].push(n);
+  });
+
+  const pitches = Object.keys(byPitch).map(Number).sort((a,b) => b - a);
+
+  pitches.forEach(midi => {
+    const ns = byPitch[midi];
+    const row = document.createElement('div');
+    row.className = 'roll-row';
+
+    const pitch = m21Name(midi);
+    row.innerHTML = `<div class="roll-label">${pitch}</div>`;
+
+    const track = document.createElement('div');
+    track.style.cssText = 'position:relative;flex:1;height:10px;';
+
+    ns.forEach(n => {
+      const bar = document.createElement('div');
+      bar.className = 'roll-bar';
+      const left = (n.startTime / maxTime * 100).toFixed(1);
+      const width = Math.max((n.duration / maxTime * 100), 0.5).toFixed(1);
+      bar.style.cssText = `position:absolute;left:${left}%;width:${width}%;height:10px;border-radius:2px;background:var(--accent);opacity:${0.4 + n.velocity/255 * 0.6}`;
+      track.appendChild(bar);
+    });
+
+    row.appendChild(track);
+    container.appendChild(row);
+  });
+}
+
+function m21Name(midi) {
+  const names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+  return names[midi % 12] + Math.floor(midi / 12 - 1);
+}
+
+// ── View switching ─────────────────────────────────────────────────────────
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+
+  const staffEl = document.getElementById('vex-output');
+  const rollEl = document.getElementById('pianoroll');
+
+  if (view === 'staff') {
+    staffEl.style.display = 'block';
+    rollEl.classList.remove('visible');
+  } else {
+    staffEl.style.display = 'none';
+    rollEl.classList.add('visible');
+  }
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function setProgress(p, msg) {
+  document.getElementById('progress-fill').style.width = p + '%';
+  if (msg) document.getElementById('progress-msg').textContent = msg;
+}
+
+function showError(msg) {
+  const box = document.getElementById('error-box');
+  box.textContent = '✕ ' + msg;
+  box.classList.add('visible');
+  document.getElementById('progress-area').classList.remove('visible');
+  document.getElementById('upload-btn').disabled = false;
+}
+
+function fmtDur(sec) {
+  if (!sec) return '?';
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m}:${String(s).padStart(2,'0')}`;
+}
+
+function resetUI() {
+  resetResult();
+  document.getElementById('error-box').classList.remove('visible');
+  document.getElementById('upload-btn').classList.remove('visible');
+  document.getElementById('progress-area').classList.remove('visible');
+}
+
+function resetResult() {
+  stopSheetMusic();
+  document.getElementById('meta-area').classList.remove('visible');
+  document.getElementById('export-area').classList.remove('visible');
+  document.getElementById('sheet-container').classList.remove('visible');
+  document.getElementById('sheet-empty').style.display = '';
+  document.getElementById('view-tabs').style.display = 'none';
+  document.getElementById('vex-output').innerHTML = '';
+  document.getElementById('pianoroll').innerHTML = '';
+  document.getElementById('progress-fill').style.width = '0%';
+  if (pollInterval) clearInterval(pollInterval);
+  notesData = null;
+}
+
+function printSheet() {
+  window.print();
+}
+
+// ── Audio Playback (Tone.js) ──────────────────────────────────────────────
+let synth = null;
+let isPlaying = false;
+let transportParts = [];
+
+async function playSheetMusic() {
+  const btn = document.getElementById('play-btn');
+  
+  if (isPlaying) {
+    stopSheetMusic();
+    return;
+  }
+
+  if (!notesData) return;
+
+  const selector = document.getElementById('part-selector');
+  let activeNotes = [];
+  if (notesData.parts) {
+    const activePart = selector && selector.style.display !== 'none' ? selector.value : Object.keys(notesData.parts)[0];
+    activeNotes = notesData.parts[activePart] || [];
+  } else if (notesData.notes) {
+    activeNotes = notesData.notes;
+  }
+
+  if (activeNotes.length === 0) return;
+
+  await Tone.start();
+  
+  if (!synth) {
+    synth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: "triangle" },
+      envelope: { attack: 0.02, decay: 0.1, sustain: 0.3, release: 1 }
+    }).toDestination();
+    synth.volume.value = -8;
+  }
+
+  isPlaying = true;
+  btn.textContent = '■ Stop Playback';
+  btn.style.color = 'var(--error)';
+  btn.style.borderColor = 'var(--error)';
+
+  const now = Tone.now() + 0.5; // start 500ms from now
+
+  activeNotes.forEach(note => {
+    // Schedule each note using its exact transcription start time
+    const part = new Tone.Part((time, value) => {
+      synth.triggerAttackRelease(
+        Tone.Frequency(value.midi, "midi").toNote(),
+        value.duration,
+        time,
+        value.velocity / 127
+      );
+    }, [[note.startTime, note]]).start(now);
+    transportParts.push(part);
+  });
+
+  Tone.Transport.start();
+
+  // Auto-stop when done
+  const maxTime = Math.max(...activeNotes.map(n => n.startTime + n.duration));
+  Tone.Transport.scheduleOnce(() => {
+    stopSheetMusic();
+  }, "+" + (maxTime + 1));
+}
+
+function stopSheetMusic() {
+  if (isPlaying) {
+    Tone.Transport.stop();
+    Tone.Transport.cancel(0); // clear all scheduled events
+    transportParts.forEach(p => p.dispose());
+    transportParts = [];
+    if (synth) synth.releaseAll();
+    
+    isPlaying = false;
+    const btn = document.getElementById('play-btn');
+    if (btn) {
+      btn.textContent = '▶ Play Sheet';
+      btn.style.color = '';
+      btn.style.borderColor = '';
+    }
+  }
+}
+</script>
+</body>
+</html>

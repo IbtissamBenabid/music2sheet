@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+.env
+activate/
+
+# Application specific
+uploads/*
+!uploads/.gitkeep
+results/*
+!results/.gitkeep
+separated/*
+!separated/.gitkeep
+
+# OS / Editor
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
